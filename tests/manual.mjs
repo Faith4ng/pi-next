@@ -46,6 +46,8 @@ export async function checkManual({ harness, assistant, usageResponse, bashEntry
     const entries = h.entries().length;
     await suggest(h); eq(h.requests.length, 1); eq(h.entries().length, entries);
     await h.settleResponse(0, response()); ok(rendered(h.editor).includes(candidate));
+    h.editor.handleInput("x"); ok(!rendered(h.editor).includes(candidate));
+    h.editor.handleInput("\x7f"); ok(rendered(h.editor).includes(candidate), "clearing the draft restores a manual candidate");
     h.editor.handleInput("\x1b"); await h.command("recall"); ok(rendered(h.editor).includes(candidate));
     eq(h.requests.length, 1); eq(h.editor.getText(), "");
     let submitted = [];

@@ -4,7 +4,7 @@ export const NEXT_MODEL = "next-model";
 export const NEXT_RECALL = "next-recall";
 export const NEXT_SUBCOMMANDS = ["suggest", "model", "on", "off", "status", "recall"] as const;
 
-export type EditorEdit = "edit" | "shell" | "recall-command" | "suggest-command";
+export type EditorEdit = "edit" | "shell" | "cleared" | "recall-command" | "suggest-command";
 
 const SUGGEST_COMMAND = `/${NEXT} suggest`;
 // Typing these must not cancel a held or explicitly requested suggestion before it is submitted.

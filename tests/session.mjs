@@ -236,6 +236,7 @@ export async function checkSession({ host, ai, sdk, modules, project, Keybinding
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(errors, []); checks++;
     assert.equal(requests.length, 1, "real Pi session should attempt one prediction"); checks++;
+    assert.equal(requests[0].options.sessionId, session.sessionId, "prediction forwards the Pi session id for provider routing"); checks++;
     if (shellDuringPrediction) {
       const payload = JSON.stringify(requests[0].context);
       for (const char of "!echo PRIVATE_PENDING_COMMAND") editor.handleInput(char);

@@ -189,7 +189,7 @@ export async function generate(ctx: ExtensionContext, selection: string, payload
       systemPrompt: SYSTEM_PROMPT,
       messages: [{ role: "user", content: [{ type: "text", text: payload }], timestamp: Date.now() }],
       tools: [],
-    }, { ...requestOptions(selected.model), signal: controller.signal }).result();
+    }, { ...requestOptions(selected.model), sessionId: ctx.sessionManager.getSessionId(), signal: controller.signal }).result();
     const usage = reportedTokens(response);
     // Account for returned usage even after local cancellation/timeout or output rejection.
     // The caller separately guards the lifetime of its in-memory meter.

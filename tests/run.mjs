@@ -144,6 +144,7 @@ function harness({ flag = "openai/gpt-6-luna", prefixHistory = false, mode = "tu
 {
   const h = harness(); await h.start(); eq(h.requests.length, 0); await h.begin(); await h.finish();
   eq(h.requests.length, 1); eq(h.requests[0].model.id, "gpt-6-luna"); eq(h.requests[0].options.maxRetries, 0); eq(h.requests[0].options.maxTokens, 256);
+  eq(h.requests[0].options.sessionId, "session-a", "request forwards the session id for provider routing");
   eq(h.requests[0].options.reasoning, undefined); eq(h.requests[0].context.tools, []); eq(h.ctx.thinkingLevel, "xhigh"); eq(h.ctx.model.id, "gpt-6.1-sol");
   eq(h.requests[0].context.systemPrompt, core.SYSTEM_PROMPT, "generation dispatches the current prediction policy");
   await h.settleResponse(); eq(h.editor.getText(), ""); ok(rendered(h.editor).includes("Which file"));
@@ -311,9 +312,40 @@ for (const mode of ["tui", "rpc", "print"]) {
   eq(h.requests.length, 0); ok(h.notices.at(-1).text.includes(mode === "tui" ? "No suggestion" : "terminal-only"));
   await h.shutdown();
 }
+// Backspacing the draft back to empty restores the last suggestion, like /next-recall.
+for (const prefixHistory of [false, true]) {
+  const h = await withOffer({ prefixHistory }); const submits = []; h.editor.onSubmit = value => submits.push(value);
+  h.editor.handleInput("x"); ok(!rendered(h.editor).includes("RECALL_CANDIDATE"), "typing hides the ghost");
+  h.editor.handleInput("\x7f");
+  ok(rendered(h.editor).includes("RECALL_CANDIDATE"), "clearing the draft automatically restores the suggestion");
+  eq(h.editor.getText(), ""); eq(submits, []); eq(h.requests.length, 1, "automatic recall makes no model call");
+  await h.command("status"); ok(h.notices.at(-1).text.includes("attempts: 1; offered: 1; last outcome: recalled"));
+  for (const char of "abc") h.editor.handleInput(char);
+  h.editor.handleInput("\x7f"); h.editor.handleInput("\x7f");
+  ok(!rendered(h.editor).includes("RECALL_CANDIDATE"), "a non-empty draft keeps the ghost hidden");
+  h.editor.handleInput("\x7f");
+  ok(rendered(h.editor).includes("RECALL_CANDIDATE"), "only the deletion to empty restores the ghost");
+  h.editor.handleInput("\r"); ok(!submits.includes("RECALL_CANDIDATE"), "Enter never accepts an automatically recalled ghost");
+  await h.command("recall"); h.editor.handleInput("\t");
+  eq(h.editor.getText(), "RECALL_CANDIDATE", "automatic recall stays insertion-only");
+  ok(!submits.includes("RECALL_CANDIDATE")); eq(h.requests.length, 1); await h.shutdown();
+}
+{
+  const h = await withOffer();
+  h.editor.handleInput("x"); h.entries().push(entry(user("newer turn"))); h.editor.handleInput("\x7f");
+  ok(!rendered(h.editor).includes("RECALL_CANDIDATE"), "automatic recall keeps the same-exchange guard");
+  eq(h.requests.length, 1); await h.shutdown();
+}
+{
+  const h = await withOffer();
+  h.editor.handleInput("x"); h.queue(true); h.editor.handleInput("\x7f");
+  ok(!rendered(h.editor).includes("RECALL_CANDIDATE"), "automatic recall respects readiness");
+  h.queue(false); h.editor.handleInput("y"); h.editor.handleInput("\x7f");
+  ok(rendered(h.editor).includes("RECALL_CANDIDATE"), "the candidate stays recallable once ready");
+  eq(h.requests.length, 1); await h.shutdown();
+}
 for (const dismiss of [
   h => h.editor.handleInput("\x1b"),
-  h => { h.editor.handleInput("x"); h.editor.handleInput("\x7f"); },
   h => { h.editor.handleInput("\x1b[200~paste\x1b[201~"); h.editor.setText(""); },
   h => h.editor.setText(""),
   h => h.editor.handleInput("\r"),

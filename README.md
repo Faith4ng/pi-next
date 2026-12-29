@@ -26,7 +26,7 @@ After Pi finishes a reply, a suggestion may appear when the editor is empty.
 - **Escape:** dismiss it.
 - **Enter:** behaves normally and doesn't accept the suggestion.
 
-Typing also dismisses the suggestion. Use `/next-recall` to bring it back before starting a new conversation turn.
+Typing also hides the suggestion. Backspacing the draft back to an empty editor brings it back automatically before starting a new conversation turn. After dismissing it with Escape, use `/next-recall` (or `/next recall`) to bring it back.
 
 Use `/next suggest` for a fresh suggestion, even when automatic suggestions are off. It can use the latest exchange immediately after resuming a conversation. If the model has nothing useful to suggest, Pi tells you.
 
@@ -37,7 +37,7 @@ Local `!`/`!!` commands hide the suggestion while they run. The same suggestion 
 | `/next` or `/next on` | Turn automatic suggestions on, choosing a model if needed. |
 | `/next suggest` | Ask for a new suggestion. |
 | `/next-model` or `/next model` | Choose the suggestion model. Both accept an optional `provider/model` argument. |
-| `/next-recall` or `/next recall` | Bring back the last suggestion for the current exchange. |
+| `/next-recall` or `/next recall` | Bring back the last suggestion for the current exchange (normally automatic after clearing the draft). |
 | `/next status` | Show the selected model and reported token usage. |
 | `/next off` | Turn automatic suggestions off for this session. |
 

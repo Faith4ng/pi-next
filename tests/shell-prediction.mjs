@@ -110,7 +110,6 @@ export async function checkShellPrediction({ harness, assistant, usageResponse, 
   for (const cancel of [
     h => h.editor.handleInput("\x1b"),
     h => h.editor.handleInput("\x03"),
-    h => { type(h.editor, "x"); h.editor.handleInput("\x7f"); },
     h => h.editor.setText(""),
   ]) {
     const h = await pending(), t = terminal(h, true);
@@ -118,6 +117,16 @@ export async function checkShellPrediction({ harness, assistant, usageResponse, 
     await h.settleResponse(0, response()); ok(!rendered(h.editor).includes(candidate));
     cancel(h); t.finish(); ok(!rendered(h.editor).includes(candidate));
     await t.issue("recall"); ok(rendered(h.editor).includes(candidate)); eq(h.requests.length, 1); await h.shutdown();
+  }
+  // An ordinary draft disarms the shell return; clearing it by backspace restores a cached suggestion.
+  {
+    const h = await pending(), t = terminal(h, true);
+    type(h.editor, "!echo cached"); h.editor.handleInput("\r"); await t.wait();
+    await h.settleResponse(0, response()); ok(!rendered(h.editor).includes(candidate));
+    type(h.editor, "draft"); t.finish(); ok(!rendered(h.editor).includes(candidate)); eq(h.editor.getText(), "draft");
+    for (let i = 0; i < 5; i++) h.editor.handleInput("\x7f");
+    ok(rendered(h.editor).includes(candidate), "clearing the draft restores the cached suggestion");
+    eq(h.editor.getText(), ""); eq(h.requests.length, 1); await h.shutdown();
   }
   // Readiness can delay a return, but rendering never writes over text or a completion menu.
   for (const [block, unblock] of [

@@ -78,6 +78,30 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
     if (kind === "suggest-command") return;
     if (kind === "recall-command" && ((pending && (shellHeld || pendingManual)) || shellPause)) return;
     invalidate("cancelled:editor-input", true);
+    if (kind === "cleared") tryRecall(ctx); // Silent: empty draft restores the last suggestion.
+  }
+
+  /** Restore the last candidate; shared by /next recall and automatic recall after clearing the draft. */
+  function tryRecall(ctx: ExtensionContext): string | undefined {
+    const saved = recallCandidate;
+    if (!saved) return pending && (shellHeld || pendingManual)
+      ? "Suggestion is still being generated. Try recall again shortly."
+      : "No suggestion to recall for this exchange.";
+    if (saved.session !== ctx.sessionManager.getSessionId() || !sameExchange(saved.leaf, ctx) ||
+        saved.editor !== editor || ctx.ui.getEditorComponent() !== ownFactory) {
+      recallCandidate = undefined;
+      return "The previous suggestion is no longer current.";
+    }
+    if (shellPause?.command !== undefined && !completedShell(ctx, shellPause)) {
+      return "Wait for the shell command to finish before recalling a suggestion.";
+    }
+    if (notReady(ctx, false, saved.manual) || !editor?.setGhost(saved.text)) {
+      return saved.manual ? "Recall needs an idle, empty, focused editor with no completion menu." :
+        "Recall needs pi-next on and an idle, empty, focused editor with no completion menu.";
+    }
+    shellPause = undefined; autoEligible = true;
+    lastOutcome = "recalled";
+    return undefined;
   }
   function reset(): void { modelEpoch++; exchange = undefined; resumePoint = undefined; invalidate("cancelled:session-or-branch"); activity = undefined; editor?.resetPrefixSearch(); localUsers.clear(); blocked = 0; }
   function fail(error: Failure): void {
@@ -277,25 +301,8 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
       }
       if (command === "recall") {
         if (ctx.mode !== "tui") { ctx.ui.notify("Pi-next is terminal-only.", "info"); return; }
-        const saved = recallCandidate;
-        if (!saved) {
-          ctx.ui.notify(pending && (shellHeld || pendingManual) ? "Suggestion is still being generated. Try recall again shortly." : "No suggestion to recall for this exchange.", "info");
-          return;
-        }
-        if (saved.session !== ctx.sessionManager.getSessionId() || !sameExchange(saved.leaf, ctx) ||
-            saved.editor !== editor || ctx.ui.getEditorComponent() !== ownFactory) {
-          recallCandidate = undefined;
-          ctx.ui.notify("The previous suggestion is no longer current.", "info"); return;
-        }
-        if (shellPause?.command !== undefined && !completedShell(ctx, shellPause)) {
-          ctx.ui.notify("Wait for the shell command to finish before recalling a suggestion.", "info"); return;
-        }
-        if (notReady(ctx, false, saved.manual) || !editor?.setGhost(saved.text)) {
-          ctx.ui.notify(saved.manual ? "Recall needs an idle, empty, focused editor with no completion menu." :
-            "Recall needs pi-next on and an idle, empty, focused editor with no completion menu.", "info"); return;
-        }
-        shellPause = undefined; autoEligible = true;
-        lastOutcome = "recalled";
+        const issue = tryRecall(ctx);
+        if (issue) ctx.ui.notify(issue, "info");
         return; // Render only: no model call, editor text insertion or submission.
       }
       if (command === "off") { enabled = false; recallCandidate = undefined; }
