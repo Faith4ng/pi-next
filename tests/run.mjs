@@ -240,7 +240,7 @@ for (const change of [h => h.available(false), h => h.selected(undefined)]) {
   const result = await loader.loadExtensions([join(project, "index.ts")], project);
   eq(result.errors, []); eq(result.extensions.length, 1);
   const extension = result.extensions[0];
-  eq([...extension.commands.keys()].sort(), ["next", "next-model", "next-recall"]);
+  eq([...extension.commands.keys()].sort(), ["next", "next-model"]);
   eq([...extension.flags.keys()].sort(), ["next-model", "prefix-history"]);
   eq(registerNext, registerNextPrompt);
   ok(extension.handlers.has("agent_settled")); ok(!extension.tools.size);
@@ -294,25 +294,12 @@ async function withOffer(options) {
   const h = harness(options); await h.start(); await h.begin(); await h.finish();
   await h.settleResponse(0, assistant("RECALL_CANDIDATE")); return h;
 }
-// The autocomplete-friendly alias shares recall's cache, readiness checks and no-request behaviour.
-for (const prefixHistory of [false, true]) {
-  const h = await withOffer({ prefixHistory }); h.editor.handleInput("\x1b");
-  await h.namedCommand("next-recall");
-  ok(rendered(h.editor).includes("RECALL_CANDIDATE")); eq(h.editor.getText(), ""); eq(h.requests.length, 1);
-  h.editor.setText("keep my draft"); await h.namedCommand("next-recall");
-  eq(h.editor.getText(), "keep my draft"); ok(h.notices.at(-1).text.includes("idle, empty"));
-  h.editor.setText(""); h.queue(true); await h.namedCommand("next-recall");
-  ok(!rendered(h.editor).includes("RECALL_CANDIDATE")); eq(h.requests.length, 1);
-  h.queue(false); await h.namedCommand("next-recall"); ok(rendered(h.editor).includes("RECALL_CANDIDATE"));
-  await h.command("status"); ok(h.notices.at(-1).text.includes("attempts: 1; offered: 1; last outcome: recalled"));
-  await h.shutdown();
-}
 for (const mode of ["tui", "rpc", "print"]) {
-  const h = harness({ mode }); await h.start(); await h.namedCommand("next-recall");
+  const h = harness({ mode }); await h.start(); await h.command("recall");
   eq(h.requests.length, 0); ok(h.notices.at(-1).text.includes(mode === "tui" ? "No suggestion" : "terminal-only"));
   await h.shutdown();
 }
-// Backspacing the draft back to empty restores the last suggestion, like /next-recall.
+// Backspacing the draft back to empty restores the last suggestion, like /next recall.
 for (const prefixHistory of [false, true]) {
   const h = await withOffer({ prefixHistory }); const submits = []; h.editor.onSubmit = value => submits.push(value);
   h.editor.handleInput("x"); ok(!rendered(h.editor).includes("RECALL_CANDIDATE"), "typing hides the ghost");
@@ -602,6 +589,8 @@ const { checkResumed } = await import("./resumed.mjs");
 checks += await checkResumed({ core, harness, assistant, usageResponse, bashEntry, entry, user, rendered, pause });
 const { checkHistory } = await import("./history.mjs");
 checks += await checkHistory({ harness, jiti, host, tui, model, project, sdk, modules, KeybindingsManager, screen, theme, rendered, entry, user, assistant, projected });
+const { checkReload } = await import("./reload.mjs");
+checks += await checkReload({ harness, assistant, rendered });
 const { checkSettings } = await import("./settings.mjs");
 checks += await checkSettings({ harness, jiti, host, tui, model, project, pause, KeybindingsManager });
 const { checkSession } = await import("./session.mjs");

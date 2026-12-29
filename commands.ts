@@ -1,14 +1,13 @@
 /** Command names and subcommands shared by registration and input classification. */
 export const NEXT = "next";
 export const NEXT_MODEL = "next-model";
-export const NEXT_RECALL = "next-recall";
 export const NEXT_SUBCOMMANDS = ["suggest", "model", "on", "off", "status", "recall"] as const;
 
 export type EditorEdit = "edit" | "shell" | "cleared" | "recall-command" | "suggest-command";
 
 const SUGGEST_COMMAND = `/${NEXT} suggest`;
 // Typing these must not cancel a held or explicitly requested suggestion before it is submitted.
-const RECALL_COMMANDS = [`/${NEXT} recall`, `/${NEXT} status`, `/${NEXT_RECALL}`];
+const RECALL_COMMANDS = [`/${NEXT} recall`, `/${NEXT} status`];
 
 /** Classify editor text, including partially typed commands and shell commands. */
 export function editKind(text: string): EditorEdit {

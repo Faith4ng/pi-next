@@ -1,10 +1,11 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 type EditorFactory = NonNullable<ReturnType<ExtensionContext["ui"]["getEditorComponent"]>>;
-import { NEXT, NEXT_MODEL, NEXT_RECALL, NEXT_SUBCOMMANDS, type EditorEdit } from "./commands.ts";
+import { NEXT, NEXT_MODEL, NEXT_SUBCOMMANDS, type EditorEdit } from "./commands.ts";
 import { buildPayload, buildResumedPayload, generate, looksRemote, selectModel, textOnly, type Failure } from "./core.ts";
 import { completedShell, sameExchange } from "./exchange.ts";
 import { GhostEditor } from "./ghost-editor.ts";
 import { seedHistory } from "./prefix-history.ts";
+import { saveReloadCandidate, takeReloadCandidate } from "./reload.ts";
 import { modelSettings, pickModel, type ModelSettings } from "./settings.ts";
 
 const FLAG = "next-model";
@@ -49,6 +50,7 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
   let editor: GhostEditor | undefined;
   // One candidate in RAM for the last model exchange; never a suggestion history.
   let recallCandidate: { text: string; session: string; leaf: string | null; editor: GhostEditor; offered: boolean; manual: boolean } | undefined;
+  let reloadPending = false;
   let ownFactory: EditorFactory | undefined;
   const localUsers = new Set<string>();
 
@@ -57,6 +59,7 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
     pending?.abort();
     pending = undefined;
     pendingManual = false; shellHeld = false; autoEligible = false; shellPause = undefined;
+    reloadPending = false;
     editor?.clearGhost();
   }
   function invalidate(reason: string, keepRecall = false): void {
@@ -67,6 +70,7 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
     cancel();
   }
   function edited(kind: EditorEdit, ctx: ExtensionContext): void {
+    reloadPending = false;
     if (kind === "shell" && editor && (pending || autoEligible || shellPause)) {
       shellHeld = !!pending;
       shellPause = { session: ctx.sessionManager.getSessionId(), leaf: ctx.sessionManager.getLeafId(), editor };
@@ -119,7 +123,7 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
       const isMain = main;
       main = false;
       const instance = new GhostEditor(tui, theme, keys, isMain ? kind => edited(kind, ctx) : undefined,
-        isMain && prefixHistory, isMain ? () => restoreAfterShell(ctx) : undefined);
+        isMain && prefixHistory, isMain ? () => restoreAfterShell(ctx) ?? restorePendingReload(ctx) : undefined);
       if (isMain) {
         editor = instance;
         seedHistory(instance, ctx.sessionManager.buildSessionProjection().entries, prefixHistory);
@@ -165,6 +169,20 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
       lastOutcome = "restored-after-shell";
       return saved.text;
     } catch { shellPause = undefined; autoEligible = false; }
+  }
+
+  /** Show a candidate retained across /reload once the new editor is focused and empty. */
+  function restorePendingReload(ctx: ExtensionContext): string | undefined {
+    if (!reloadPending) return;
+    const saved = recallCandidate;
+    if (!saved || saved.session !== ctx.sessionManager.getSessionId() || !sameExchange(saved.leaf, ctx) ||
+        saved.editor !== editor || ctx.ui.getEditorComponent() !== ownFactory) {
+      reloadPending = false; return;
+    }
+    if (notReady(ctx, false, saved.manual)) return; // Busy or queued: retry on a later render.
+    reloadPending = false; autoEligible = true;
+    lastOutcome = "restored-after-reload";
+    return saved.text;
   }
 
   // Observe only: never intercept execution, modify the command, or send it to the predictor.
@@ -323,18 +341,14 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
       ctx.ui.notify(`Pi-next: ${enabled ? "on" : "off"}; model: ${label}; last error: ${lastError ?? "none"}; attempts: ${attempts}; offered: ${offered}; last outcome: ${lastOutcome}. Reported tokens: ${tokens} (${usageReports}/${attempts} reports).`, "info");
     },
   };
-  const recallCommand: Parameters<ExtensionAPI["registerCommand"]>[1] = {
-    description: "Recall the last pi-next suggestion",
-    handler: (_args, ctx) => nextCommand.handler("recall", ctx),
-  };
   pi.registerCommand(NEXT, nextCommand);
   pi.registerCommand(NEXT_MODEL, {
     description: "Choose the suggestion model",
     handler: (args, ctx) => nextCommand.handler(`model ${args}`, ctx),
   });
-  pi.registerCommand(NEXT_RECALL, recallCommand);
 
-  pi.on("session_start", (_event, ctx) => {
+  pi.on("session_start", (event, ctx) => {
+    const reloadCandidate = takeReloadCandidate(); // Consume any handoff, even if it cannot be used here.
     usageEpoch++; // Late usage from the previous runtime must not enter the new totals.
     reset(); editor = undefined; ownFactory = undefined; lastError = undefined;
     attempts = 0; offered = 0; lastOutcome = "not-started";
@@ -355,6 +369,10 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
     if ("error" in choice) { fail(choice.error); return; }
     enabled = install(ctx);
     if (enabled) lastError = undefined;
+    if (event.reason === "reload" && enabled && editor && reloadCandidate && reloadCandidate.session === ctx.sessionManager.getSessionId()) {
+      recallCandidate = { ...reloadCandidate, editor };
+      reloadPending = true;
+    }
   });
 
   pi.on("input", (event, ctx) => {
@@ -443,7 +461,12 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
     reset();
     if (ownFactory && ctx.ui.getEditorComponent() === ownFactory) install(ctx, true);
   });
-  pi.on("session_shutdown", (_event, ctx) => {
+  pi.on("session_shutdown", (event, ctx) => {
+    if (event.reason === "reload" && recallCandidate && editor && recallCandidate.editor === editor &&
+        recallCandidate.session === ctx.sessionManager.getSessionId()) {
+      saveReloadCandidate({ text: recallCandidate.text, session: recallCandidate.session, leaf: recallCandidate.leaf,
+        offered: recallCandidate.offered, manual: recallCandidate.manual });
+    } else if (event.reason !== "reload") saveReloadCandidate(undefined);
     usageEpoch++;
     reset(); enabled = false;
     if (ctx.mode === "tui" && ownFactory && ctx.ui.getEditorComponent() === ownFactory) ctx.ui.setEditorComponent(undefined);

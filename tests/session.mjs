@@ -119,15 +119,14 @@ export async function checkSession({ host, ai, sdk, modules, project, Keybinding
     const autocomplete = new CombinedAutocompleteProvider(session.extensionRunner.getRegisteredCommands().map(command => ({
       name: command.invocationName, description: command.description,
     })), cwd);
-    let recalledCommand, modelCommand;
-    for (const [prefix, expected] of [["/next-r", "/next-recall"], ["/next-m", "/next-model"]]) {
+    let modelCommand;
+    for (const [prefix, expected] of [["/next-m", "/next-model"]]) {
       const suggestions = await autocomplete.getSuggestions([prefix], 0, prefix.length, { signal: new AbortController().signal });
       const item = suggestions?.items.find(item => item.value === expected.slice(1));
-      assert.ok(item, "recall and model commands appear in Pi's native slash-command autocomplete"); checks++;
+      assert.ok(item, "model command appears in Pi's native slash-command autocomplete"); checks++;
       const completed = autocomplete.applyCompletion([prefix], 0, prefix.length, item, suggestions.prefix).lines[0];
       assert.equal(completed.trim(), expected); checks++;
-      if (expected === "/next-recall") recalledCommand = completed;
-      else modelCommand = completed;
+      modelCommand = completed;
     }
     assert.equal(prefixHistory ? editor instanceof host.CustomEditor : editor, prefixHistory ? true : undefined, "prefix history can run before selecting a model"); checks++;
     await session.prompt("/next status");
@@ -304,11 +303,11 @@ export async function checkSession({ host, ai, sdk, modules, project, Keybinding
       await session.prompt("/next status");
       assert.ok(notices.at(-1).includes("Reported tokens: 150 in / 20 out (1/1 reports)")); checks++;
     }
-    // Submit the native-autocompleted alias through the real terminal path, without new input/run activity.
+    // Submit recall through the real terminal path, without new input/run activity.
     const branchLength = session.sessionManager.getBranch().length;
     editor.handleInput("\x1b");
     assert.ok(!rendered(editor).includes("show me an example")); checks++;
-    editor.setText(recalledCommand); editor.handleInput("\r");
+    editor.setText("/next recall"); editor.handleInput("\r");
     await submitted; await new Promise(resolve => setImmediate(resolve));
     assert.ok(rendered(editor).includes("show me an example")); checks++;
     assert.equal(editor.getText(), ""); checks++;

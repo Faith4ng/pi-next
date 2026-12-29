@@ -91,7 +91,7 @@ export class GhostEditor extends PrefixHistoryEditor {
     if (!this.inputDepth && this.notifiedDuringInput) { this.notifiedDuringInput = false; return; }
     // Inspect the actual edited text, including paste/history/autocomplete and encoded printable keys.
     const after = this.getText();
-    // Deleting the draft back to empty triggers the same recall as /next-recall.
+    // Deleting the draft back to empty triggers the same recall as /next recall.
     this.invalidateInput(before !== "" && after === "" ? "cleared" : editKind(after));
   }
 
