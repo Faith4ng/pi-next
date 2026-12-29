@@ -8,6 +8,8 @@ A small [Pi](https://pi.dev/) extension that suggests your next prompt as dim te
 pi install npm:pi-next
 ```
 
+Requires Node.js 22.19 or newer and Pi 1.3.0 or newer (tested with 1.12.0).
+
 Start a new Pi process, then run:
 
 ```text
@@ -54,6 +56,23 @@ pi --prefix-history
 Type a prefix such as `!git`, then use **Up/Down** to browse matching prompts or shell commands from the current session. Down past the newest match restores your draft. Edit the recalled text or press Enter to submit it.
 
 Browsing history makes no model requests and works even when suggestions are off.
+
+The package also ships `history-only.ts`, an alternative entry point that provides only prefix history, with no predictor, model settings or `/next` commands. Load it as an extension instead of `index.ts`, for example:
+
+```bash
+pi -e /path/to/pi-next/history-only.ts
+```
+
+Do not load it together with `index.ts`; with pi-next installed, use `--prefix-history` instead.
+
+## Development
+
+```bash
+npm ci --ignore-scripts --legacy-peer-deps
+npm run check
+```
+
+The tests are offline and run against the local Pi SDK (`node_modules`, or the managed Pi install; set `PI_PACKAGE_DIR` to override). CI covers Pi 1.3.0, 1.5.2 and 1.12.0 on Linux and Windows.
 
 ## Remove
 

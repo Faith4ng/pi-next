@@ -146,7 +146,9 @@ export function requestOptions(model: Model<Api>): ModelsSimpleStreamOptions {
   const levels = getSupportedThinkingLevels(model);
   const level = levels[0];
   // Pi's simple API uses undefined for 'off'. No main-session effort is passed.
-  return { reasoning: level === "off" ? undefined : level, maxTokens: 256,
+  const reasoning = level === "off" ? undefined : level;
+  // Models without an 'off' level spend part of the cap on thinking; leave room for the suggestion.
+  return { reasoning, maxTokens: reasoning === undefined ? 256 : 1_024,
     maxRetries: 0, timeoutMs: TIMEOUT_MS, cacheRetention: "none", toolChoice: "none" };
 }
 

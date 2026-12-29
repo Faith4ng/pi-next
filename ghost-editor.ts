@@ -1,8 +1,9 @@
 import type { KeybindingsManager } from "@earendil-works/pi-coding-agent";
+import { editKind, type EditorEdit } from "./commands.ts";
 import { PrefixHistoryEditor } from "./prefix-history.ts";
 import { CURSOR_MARKER, matchesKey, renderFakeCursor, truncateToWidth, visibleWidth, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 
-export type EditorEdit = "edit" | "shell" | "recall-command" | "suggest-command";
+const graphemeSegmenter = new Intl.Segmenter();
 
 /** Render-only ghost state; it never changes getText(), history or onSubmit. */
 export class GhostEditor extends PrefixHistoryEditor {
@@ -35,15 +36,6 @@ export class GhostEditor extends PrefixHistoryEditor {
     this.tui.requestRender();
   }
 
-  private editKind(text: string): EditorEdit {
-    const value = text.trimStart();
-    if (value.startsWith("!")) return "shell";
-    if (value && ("/next suggest".startsWith(value) || value.trimEnd() === "/next suggest")) return "suggest-command";
-    if (value && ["/next recall", "/next status", "/next-recall"].some(command =>
-      command.startsWith(value) || command === value.trimEnd())) return "recall-command";
-    return "edit";
-  }
-
   private invalidateInput(kind: EditorEdit = "edit", immediate = false): void {
     this.clearGhost();
     if (!this.inputDepth || immediate) this.edited?.(kind);
@@ -53,18 +45,19 @@ export class GhostEditor extends PrefixHistoryEditor {
   override setText(text: string): void {
     this.clearGhost();
     super.setText(text);
-    this.invalidateInput(this.editKind(this.getText()));
+    this.invalidateInput(editKind(this.getText()));
   }
 
   override insertTextAtCursor(text: string): void {
     this.clearGhost();
     super.insertTextAtCursor(text);
-    this.invalidateInput(this.editKind(this.getText()));
+    this.invalidateInput(editKind(this.getText()));
   }
 
   override handleInput(data: string): void {
     const suggestion = this.getText() === "" && !this.isShowingAutocomplete() && this.focused ? this.ghost : undefined;
-    if (suggestion && (matchesKey(data, "right") || matchesKey(data, "tab"))) {
+    // Accept keys follow the user's keybindings; Escape stays the explicit dismiss key.
+    if (suggestion && (this.ghostKeys.matches(data, "tui.editor.cursorRight") || this.ghostKeys.matches(data, "tui.input.tab"))) {
       this.invalidateInput("edit", true);
       super.insertTextAtCursor(suggestion); // Insertion only; never invoke onSubmit.
       return;
@@ -82,11 +75,11 @@ export class GhostEditor extends PrefixHistoryEditor {
     if (keys.matches(data, "tui.input.submit") || keys.matches(data, "app.message.followUp")) {
       // Notify before onSubmit can start a new model exchange. Submission clears the text internally.
       const before = this.getText();
-      this.invalidateInput(this.editKind(before), true);
+      this.invalidateInput(editKind(before), true);
       super.handleInput(data);
       // Enter can complete a non-slash autocomplete item without submitting it.
       const after = this.getText();
-      if (after && after !== before) this.invalidateInput(this.editKind(after));
+      if (after && after !== before) this.invalidateInput(editKind(after));
       return;
     }
     this.clearGhost();
@@ -96,7 +89,7 @@ export class GhostEditor extends PrefixHistoryEditor {
     finally { this.inputDepth--; }
     if (!this.inputDepth && this.notifiedDuringInput) { this.notifiedDuringInput = false; return; }
     // Inspect the actual edited text, including paste/history/autocomplete and encoded printable keys.
-    this.invalidateInput(this.editKind(this.getText()));
+    this.invalidateInput(editKind(this.getText()));
   }
 
   override render(width: number): string[] {
@@ -111,7 +104,7 @@ export class GhostEditor extends PrefixHistoryEditor {
     if (row < 0) return lines;
     const prefix = lines[row].slice(0, lines[row].indexOf(CURSOR_MARKER));
     const room = Math.max(0, width - visibleWidth(prefix));
-    const first = new Intl.Segmenter().segment(this.ghost)[Symbol.iterator]().next().value?.segment ?? "";
+    const first = graphemeSegmenter.segment(this.ghost)[Symbol.iterator]().next().value?.segment ?? "";
     const styled = `\x1b[2m${renderFakeCursor(first)}${this.ghost.slice(first.length)}\x1b[22m`;
     lines[row] = prefix + CURSOR_MARKER + truncateToWidth(styled, room, "…");
     return lines;

@@ -11,6 +11,8 @@ export async function checkSettings({ harness, jiti, host, tui, model, project, 
   let checks = 0;
   const eq = (a, b, label) => { assert.deepEqual(a, b, label); checks++; };
   const ok = (value, label) => { assert.ok(value, label); checks++; };
+  // Windows does not apply POSIX file modes; only assert them where the platform enforces them.
+  const eqMode = (path, expected, label) => { if (process.platform !== "win32") eq(statSync(path).mode & 0o777, expected, label); };
   const memory = (initial = "") => {
     let value = initial;
     const writes = [];
@@ -29,7 +31,7 @@ export async function checkSettings({ harness, jiti, host, tui, model, project, 
     eq(store.load(), ""); store.save("openrouter/org/model:free");
     eq(store.load(), "openrouter/org/model:free");
     eq(JSON.parse(readFileSync(path, "utf8")), { model: "openrouter/org/model:free" });
-    eq(statSync(path).mode & 0o777, 0o600);
+    eqMode(path, 0o600);
     assert.throws(() => store.save("not-a-reference")); checks++;
     eq(store.load(), "openrouter/org/model:free");
     writeFileSync(path, "{invalid"); assert.throws(() => store.load()); checks++;
@@ -55,7 +57,7 @@ export async function checkSettings({ harness, jiti, host, tui, model, project, 
     eq(migrated.requests.length, 0); await migrated.shutdown();
     eq(modelSettings(join(folder, "explicit-absent.json")).load(), "", "explicit paths do not read unrelated legacy settings");
     defaultStore.save("google/gemini-fixture");
-    eq(defaultStore.load(), "google/gemini-fixture"); eq(statSync(currentPath).mode & 0o777, 0o600);
+    eq(defaultStore.load(), "google/gemini-fixture"); eqMode(currentPath, 0o600);
     eq(JSON.parse(readFileSync(currentPath, "utf8")), { model: "google/gemini-fixture" });
     eq(readFileSync(legacyPath, "utf8"), legacyContents, "saving leaves the old choice alone");
     writeFileSync(legacyPath, "{invalid"); eq(defaultStore.load(), "google/gemini-fixture", "the new file takes precedence over a corrupt old file");
@@ -200,7 +202,7 @@ export async function checkSettings({ harness, jiti, host, tui, model, project, 
     component.handleInput("\r"); await pause(); eq(completed, false, "Enter cannot choose a nonexistent match");
     component.handleInput("\x1b"); eq(await noMatches, undefined);
     const mouse = pickModel(pickerContext, "openai/gpt-6-luna"); component.render(80);
-    ok(component.handleMouse({ type: "click", button: "left", x: 4, y: 3 })?.handled);
+    ok(component.handleMouse({ type: "click", button: "left", x: 4, y: 3, screenX: 4, screenY: 3, width: 80, height: 25, shift: false, alt: false, ctrl: false })?.handled);
     eq(await mouse, "google/gemini-fixture");
 
     // Cancellation, failures, busy/headless contexts and editor ownership never save a choice.

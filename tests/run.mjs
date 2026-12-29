@@ -110,7 +110,9 @@ function harness({ flag = "openai/gpt-6-luna", prefixHistory = false, mode = "tu
   for (const reason of ["error", "aborted", "length", "toolUse"]) eq(core.normaliseSuggestion(assistant("ordinary text", reason)), undefined);
   eq(core.normaliseSuggestion(assistant("  can you explain this?  ")), "can you explain this?");
   eq(core.requestOptions(model).reasoning, undefined);
+  eq(core.requestOptions(model).maxTokens, 256);
   eq(core.requestOptions({ ...model, thinkingLevelMap: { off: null, minimal: null, low: "low" } }).reasoning, "low");
+  eq(core.requestOptions({ ...model, thinkingLevelMap: { off: null, minimal: null, low: "low" } }).maxTokens, 1024, "reasoning models get room beyond the thinking tokens");
 }
 
 // Actual CustomEditor key, history and rendering behaviour.

@@ -1,7 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 type EditorFactory = NonNullable<ReturnType<ExtensionContext["ui"]["getEditorComponent"]>>;
+import { NEXT, NEXT_MODEL, NEXT_RECALL, NEXT_SUBCOMMANDS, type EditorEdit } from "./commands.ts";
 import { buildPayload, buildResumedPayload, generate, looksRemote, selectModel, textOnly, type Failure } from "./core.ts";
-import { GhostEditor, type EditorEdit } from "./ghost-editor.ts";
+import { completedShell, sameExchange } from "./exchange.ts";
+import { GhostEditor } from "./ghost-editor.ts";
 import { seedHistory } from "./prefix-history.ts";
 import { modelSettings, pickModel, type ModelSettings } from "./settings.ts";
 
@@ -104,16 +106,6 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
     return true;
   }
 
-  /** A local shell result advances the leaf without starting a new model exchange. */
-  function sameExchange(leaf: string | null, ctx: ExtensionContext): boolean {
-    const current = ctx.sessionManager.getLeafId();
-    if (leaf === current) return true;
-    if (leaf === null) return false;
-    const branch = ctx.sessionManager.getBranch(), anchor = branch.findIndex(entry => entry.id === leaf);
-    return anchor >= 0 && branch.at(-1)?.id === current && branch.slice(anchor + 1).every(entry =>
-      entry.type === "message" && entry.message.role === "bashExecution");
-  }
-
   function notReady(ctx: ExtensionContext, forCache = false, manual = false): string | undefined {
     if ((!enabled && !manual) || ctx.mode !== "tui") return "disabled-or-headless";
     if (blocked) return "blocking-ui";
@@ -126,13 +118,6 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
     }
     if (ctx.ui.getEditorComponent() !== ownFactory) return "editor-replaced";
     return undefined;
-  }
-
-  function completedShell(ctx: ExtensionContext, paused: ShellPause) {
-    if (paused.command === undefined || ctx.sessionManager.getLeafId() === paused.leaf || !sameExchange(paused.leaf, ctx)) return;
-    const tail = ctx.sessionManager.getBranch().at(-1);
-    if (tail?.type === "message" && tail.message.role === "bashExecution" && tail.message.command === paused.command &&
-        !!tail.message.excludeFromContext === !!paused.excluded) return tail.message;
   }
 
   function restoreAfterShell(ctx: ExtensionContext): string | undefined {
@@ -217,6 +202,7 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
   }
 
   function suggest(ctx: ExtensionContext): void {
+    const needsEmptyEditor = "Suggest needs an idle, empty, focused editor with no completion menu.";
     if (ctx.mode !== "tui") { ctx.ui.notify("Pi-next is terminal-only.", "info"); return; }
     if (!ctx.isIdle() || ctx.hasPendingMessages() || blocked) {
       ctx.ui.notify("Wait for Pi to finish before requesting a suggestion.", "info"); return;
@@ -235,13 +221,9 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
       if (shellPause?.command !== undefined && !completedShell(ctx, shellPause)) {
         ctx.ui.notify("Wait for the shell command to finish before requesting a suggestion.", "info"); return;
       }
-      if (ctx.ui.getEditorText() !== "") {
-        ctx.ui.notify("Suggest needs an idle, empty, focused editor with no completion menu.", "info"); return;
-      }
+      if (ctx.ui.getEditorText() !== "") { ctx.ui.notify(needsEmptyEditor, "info"); return; }
       if (!install(ctx)) { ctx.ui.notify("Another extension is using the custom editor.", "warning"); return; }
-      if (notReady(ctx, false, true)) {
-        ctx.ui.notify("Suggest needs an idle, empty, focused editor with no completion menu.", "info"); return;
-      }
+      if (notReady(ctx, false, true)) { ctx.ui.notify(needsEmptyEditor, "info"); return; }
       if (pending) {
         pendingManual = true; // Ask the existing request for feedback, not another prediction.
         ctx.ui.notify("Suggestion is already being generated.", "info"); return;
@@ -270,7 +252,7 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
   pi.registerFlag(FLAG, { description: "Suggestion model: provider/model (overrides saved choice at startup)", type: "string" });
   pi.registerFlag("prefix-history", { description: "Enable local prefix-filtered Up/Down history, independently of suggestions", type: "boolean" });
   const nextCommand: Parameters<ExtensionAPI["registerCommand"]>[1] = {
-    description: "Start suggestions; suggest, model, on, off, status, recall",
+    description: `Start suggestions; ${NEXT_SUBCOMMANDS.join(", ")}`,
     handler: async (args, ctx) => {
       const command = args.trim() || "on", commandEpoch = ++modelEpoch;
       const modelCommand = command === "model" || command.startsWith("model ");
@@ -326,7 +308,7 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
         enabled = install(ctx);
         if (enabled) lastError = undefined;
       } else if (command !== "status") {
-        ctx.ui.notify("Usage: /next [suggest|model|on|off|status|recall]", "info"); return;
+        ctx.ui.notify(`Usage: /${NEXT} [${NEXT_SUBCOMMANDS.join("|")}]`, "info"); return;
       }
       const chosen = selectModel(ctx, selection);
       const label = "model" in chosen ? `${chosen.model.provider}/${chosen.model.id}` : "not selected";
@@ -338,12 +320,12 @@ export function registerNext(pi: ExtensionAPI, options: { timeoutMs?: number; se
     description: "Recall the last pi-next suggestion",
     handler: (_args, ctx) => nextCommand.handler("recall", ctx),
   };
-  pi.registerCommand("next", nextCommand);
-  pi.registerCommand("next-model", {
+  pi.registerCommand(NEXT, nextCommand);
+  pi.registerCommand(NEXT_MODEL, {
     description: "Choose the suggestion model",
     handler: (args, ctx) => nextCommand.handler(`model ${args}`, ctx),
   });
-  pi.registerCommand("next-recall", recallCommand);
+  pi.registerCommand(NEXT_RECALL, recallCommand);
 
   pi.on("session_start", (_event, ctx) => {
     usageEpoch++; // Late usage from the previous runtime must not enter the new totals.
